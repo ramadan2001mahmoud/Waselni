@@ -1432,20 +1432,714 @@ The Notification subsystem provides reliable, secure, and user-configurable noti
 
 # 14. API Gateway
 
+## 14.1 Overview
+
+The API Gateway serves as the unified entry point for all client applications and future external integrations accessing the Waselni platform. During the MVP phase, the API Gateway responsibilities are handled by the backend application's API layer (described in Section 8.2), which provides request routing, authentication validation, authorization delegation, and response normalization. This section documents the API Gateway pattern that will be formalized as a dedicated component as the platform grows, while the principles described here apply to the current API layer implementation.
+
+## 14.2 Core Responsibilities
+
+The API Gateway (or the API layer serving this role) is responsible for the following core functions:
+
+* **Request Routing:** Mapping incoming HTTP requests to the appropriate backend service or module based on the request path, HTTP method, and headers. Routing rules are defined centrally and can be updated without modifying individual services.
+* **Authentication Validation:** Verifying JWT tokens on every protected request before forwarding to backend services. Unauthenticated requests are rejected at the gateway level, preventing unauthorized access to internal services.
+* **Authorization Delegation:** Validating that the authenticated user has the required RBAC permissions for the requested operation. Authorization decisions are delegated to the backend services, with the gateway enforcing the initial permission check.
+* **Request Validation:** Performing initial validation of request payloads, query parameters, and headers against defined schemas. Malformed requests are rejected before reaching backend services, reducing unnecessary processing.
+* **Response Normalization:** Structuring API responses consistently with appropriate HTTP status codes, standardized error formats, and pagination metadata. All responses follow a consistent contract regardless of the backend service that processed the request.
+* **API Version Awareness:** Detecting the requested API version from the request and ensuring the request is processed by the correct version of the backend logic. This enables backward-compatible API evolution.
+
+## 14.3 Request Processing Flow
+
+The request processing lifecycle follows this sequence:
+
+1. **Client Request:** A client application sends an HTTP request to the API Gateway endpoint.
+2. **Authentication:** The gateway extracts and validates the JWT token from the Authorization header. If the token is missing, expired, or invalid, the request is rejected with an appropriate error response.
+3. **Authorization:** The gateway performs an initial RBAC permission check based on the requested endpoint and HTTP method. If the user lacks the required role, the request is rejected.
+4. **Validation:** Request payload, query parameters, and headers are validated against the expected schema. Invalid requests are rejected with clear error messages identifying the validation failure.
+5. **Routing:** The validated request is routed to the appropriate backend service or module based on the endpoint configuration.
+6. **Backend Processing:** The backend service executes the business logic, interacting with the database and external integrations as needed.
+7. **Response:** The backend service returns a response, which the gateway normalizes into the standard API response format with appropriate HTTP status code and headers.
+8. **Error Handling:** If any step in the flow fails, the gateway catches the error and returns a consistent error response with an appropriate status code, error code, and user-friendly message. Internal error details are logged for troubleshooting but are not exposed in the response.
+
+## 14.4 API Versioning Strategy
+
+The API versioning strategy ensures backward compatibility and controlled evolution of the API contract:
+
+* **Version Awareness:** The API Gateway is aware of the active API versions and routes requests to the appropriate backend logic based on the version identifier in the request.
+* **Backward Compatibility:** New API versions maintain backward compatibility with existing clients whenever possible. Breaking changes are introduced only when necessary and are clearly communicated in advance.
+* **Controlled Deprecation:** When an API version is deprecated, a defined migration period allows clients to transition to the new version. During this period, the deprecated version continues to function with appropriate deprecation warnings in responses.
+* **Future API Evolution:** The versioning strategy supports introducing new endpoints, modifying existing endpoints, and deprecating outdated functionality without disrupting active clients. The API Gateway manages the complexity of supporting multiple versions simultaneously.
+
+## 14.5 Rate Limiting Readiness
+
+The API Gateway architecture supports rate limiting to protect backend services from abuse and ensure fair resource allocation:
+
+* **Abuse Prevention:** Rate limiting prevents individual clients or IP addresses from overwhelming the platform with excessive requests, protecting against accidental or intentional abuse.
+* **Fair Usage:** Rate limits ensure that platform resources are distributed fairly across all clients, preventing a single client from degrading the experience for others.
+* **Future Configurable Limits:** Rate limit thresholds will be configurable per endpoint, per client type, and per user role, allowing fine-grained control over resource allocation.
+* **Administrative Override Readiness:** The architecture supports administrative overrides for legitimate use cases that require higher rate limits, such as bulk operations or integration testing.
+
+## 14.6 Error Handling Principles
+
+All errors flowing through the API Gateway follow consistent principles:
+
+* **Consistent Responses:** Every error response follows the same structure, including an HTTP status code, a machine-readable error code, a human-readable message, and optional details for validation errors.
+* **Standard Error Model:** A standard error model defines the structure and semantics of all error responses, ensuring that client applications can handle errors predictably regardless of which backend service generated the error.
+* **Correlation Readiness:** Each request receives a unique correlation identifier that is included in error responses and logged server-side, enabling efficient troubleshooting by correlating client-reported errors with server logs.
+* **Client-Friendly Messages:** Error messages are written for client application developers and end-users, avoiding internal technical details, stack traces, or system internals that could aid attackers.
+* **Internal Error Logging:** Detailed error information including stack traces, request context, and system state is logged server-side for troubleshooting, without exposing sensitive information in the response.
+
+## 14.7 Security Considerations
+
+The API Gateway enforces security at the entry point of the platform:
+
+* **Secure Entry Point:** The API Gateway is the only publicly accessible endpoint for backend services. All internal services are reachable only through the gateway, reducing the attack surface.
+* **Token Validation:** Every protected request undergoes JWT token validation at the gateway level. Invalid, expired, or tampered tokens are rejected before reaching backend services.
+* **Request Filtering:** The gateway filters requests based on allowed HTTP methods, headers, content types, and request sizes. Requests that do not conform to expected patterns are rejected.
+* **Protection Against Malformed Requests:** The gateway validates request structure and content before forwarding to backend services, protecting against injection attacks, malformed payloads, and unexpected input.
+* **Audit Readiness:** All requests passing through the gateway are logged with sufficient context for security auditing, including source IP, authenticated user, requested endpoint, HTTP method, and response status.
+
+## 14.8 Future Gateway Evolution
+
+The API Gateway pattern is designed to evolve into a dedicated component as the platform grows:
+
+* **Dedicated API Gateway:** As the platform scales and the number of services increases, a dedicated API Gateway component (e.g., a reverse proxy or API management solution) can be introduced to offload routing, authentication, rate limiting, and other cross-cutting concerns from the application code.
+* **Load Balancing:** A dedicated gateway can distribute incoming requests across multiple backend instances, improving availability and scalability through horizontal scaling.
+* **Request Caching:** Frequently accessed read endpoints can be cached at the gateway level, reducing load on backend services and improving response times for clients.
+* **Traffic Shaping:** The gateway can implement traffic shaping policies to prioritize critical requests, throttle non-essential traffic, and maintain platform stability during peak load.
+* **Service Discovery:** In a distributed architecture, the gateway can integrate with service discovery to dynamically route requests to available service instances without hardcoded endpoint configuration.
+
+These evolutions are not part of the MVP scope but are supported by the architectural decisions made during initial design.
+
+## 14.9 API Gateway Summary
+
+The API Gateway provides a unified, secure, and consistent entry point for all client applications accessing the Waselni platform:
+
+* **Unified Access:** All client applications and future external integrations access the platform through a single, consistent API entry point, simplifying client development and platform management.
+* **Security:** Authentication validation, authorization checks, request filtering, and token validation at the gateway level protect backend services from unauthorized and malicious requests.
+* **Scalability:** The gateway architecture supports future evolution into a dedicated component with load balancing, caching, and traffic shaping capabilities.
+* **Maintainability:** Centralized routing, versioning, and error handling reduce duplication across services and simplify API management.
+* **Future Readiness:** The gateway pattern supports the platform's evolution from a modular monolith to a distributed architecture without requiring changes to client applications.
+
 # 15. Security Architecture
+
+## 15.1 Overview
+
+The Security Architecture defines the principles, controls, and practices that protect the Waselni platform, its users, data, and business operations from security threats. Security is embedded into every architectural layer — from authentication and authorization (Section 10) through API security (Section 14), data protection (Section 9), file storage security (Section 11), and external integration security (Section 12). This section consolidates the security-related aspects documented throughout this architecture and defines the overarching security framework that governs the platform.
+
+## 15.2 Security Principles
+
+The following security principles guide all architectural and implementation decisions for the Waselni platform:
+
+* **Defense in Depth:** Security is implemented at multiple layers — network, application, data, and physical — so that a failure in one layer is compensated by controls in other layers. No single security control is relied upon exclusively.
+* **Least Privilege:** Every user, service, and system component is granted the minimum permissions required to perform its function. No entity receives unnecessary access rights, limiting the potential impact of compromised accounts or vulnerabilities.
+* **Secure by Default:** Systems and components are configured securely by default. Security controls are enabled unless explicitly disabled with documented justification. Default configurations prioritize security over convenience.
+* **Separation of Duties:** Privileged operations require multiple independent actors. Administrative actions are logged and reviewed. No single individual has unchecked control over critical platform functions.
+* **Principle of Minimal Exposure:** Only necessary services, ports, endpoints, and data are exposed. Internal services are not directly accessible from external networks. Publicly accessible surfaces are minimized and hardened.
+* **Continuous Monitoring Readiness:** Security events are logged, monitored, and analyzed to detect threats, respond to incidents, and improve security posture over time.
+
+## 15.3 Identity & Access Security
+
+Identity and access security controls protect user accounts and enforce appropriate access to platform resources:
+
+* **JWT-Based Authentication:** All authenticated requests use JWT access tokens issued after successful credential verification. Tokens contain user identity, role, and permission claims that are validated on every protected request.
+* **Refresh Token Security:** Refresh tokens are long-lived credentials that can be revoked individually. They are stored securely on the client and transmitted only during token refresh operations. Refresh token rotation limits the window of vulnerability if a token is compromised.
+* **RBAC Enforcement:** Role-Based Access Control is enforced at the API layer before any business logic executes. Each endpoint specifies the minimum role required, and requests from users without the required permissions are rejected.
+* **Resource Ownership Validation:** In addition to role-based permissions, resource ownership is validated for operations that modify or access user-specific data. Users can only access resources they own unless elevated permissions apply.
+* **Administrative Privilege Controls:** Administrative accounts have elevated permissions that are logged and monitored. Multi-Factor Authentication (MFA) readiness is built into the architecture for administrative accounts, providing an additional layer of security for privileged operations.
+* **MFA Readiness for Administrative Accounts:** The architecture supports Multi-Factor Authentication for administrative accounts, adding a second verification factor beyond password authentication to protect against credential compromise.
+
+## 15.4 API Security
+
+API security controls protect the platform's API endpoints from unauthorized access and malicious requests:
+
+* **HTTPS/TLS Requirement:** All API communication is encrypted using TLS, protecting data in transit from interception and tampering. HTTP requests are redirected to HTTPS or rejected.
+* **Token Validation:** Every protected API request undergoes JWT token validation. Tokens are checked for validity, expiration, and signature integrity. Invalid tokens are rejected before any processing occurs.
+* **Input Validation:** All request payloads, query parameters, and path parameters are validated against defined schemas. Malformed, unexpected, or malicious input is rejected with appropriate error responses.
+* **Request Size Limits Readiness:** The architecture supports configurable request size limits to prevent resource exhaustion through oversized payloads. Limits are defined per endpoint based on expected request characteristics.
+* **Rate Limiting Readiness:** Rate limiting controls protect APIs from abuse and ensure fair resource allocation. Limits are configurable per endpoint, client, and user role.
+* **Protection Against Malformed Requests:** The API layer validates request structure, HTTP methods, headers, and content types before processing. Requests that do not conform to expected patterns are rejected, protecting against injection attacks and malformed payloads.
+
+## 15.5 Data Protection
+
+Data protection controls safeguard platform data throughout its lifecycle:
+
+* **Encryption in Transit:** All data transmitted between client applications and the backend, between backend services and the database, and between the platform and external integrations is encrypted using TLS. No sensitive data is transmitted over unencrypted channels.
+* **Encryption at Rest:** Sensitive data stored in the database and file storage is encrypted at rest, protecting against unauthorized access to physical storage media. Encryption keys are managed securely.
+* **Sensitive Data Handling:** Sensitive information such as passwords, authentication tokens, and personal data is handled according to security best practices. Passwords are hashed, not stored in plain text. Tokens are transmitted only through secure channels.
+* **Secret Management:** JWT signing keys, database credentials, API keys for external services, and other secrets are stored securely using environment-based configuration or a secrets management service. Secrets are never hardcoded in source code, configuration files, or version control.
+* **Database Access Restrictions:** Database access is restricted to authorized backend services only. Client applications never connect directly to the database. Database credentials are scoped to the minimum permissions required for each service.
+* **Backup Protection:** Database backups are encrypted and stored securely. Access to backup data is restricted to authorized administrators. Backup restoration procedures include security validation steps.
+
+## 15.6 File & Media Security
+
+File and media security controls protect user-uploaded content from abuse and unauthorized access, as detailed in Section 11 (File Storage & Media Management):
+
+* **File Type Validation:** Uploaded files are validated against a configurable list of allowed file types. Files with unexpected or potentially dangerous types are rejected.
+* **File Size Limits:** Maximum file sizes are defined per media type and enforced at both client and server levels to prevent storage exhaustion and denial-of-service through oversized uploads.
+* **Malware Scanning Readiness:** The architecture supports integration with malware scanning services to inspect uploaded files before they are made accessible to other users. Infected files are quarantined or rejected.
+* **Secure File Access:** File access is authenticated and authorized. Users can only access files they own or files that are publicly associated with visible platform content. Direct file access without authentication is prevented.
+* **Signed Access Readiness:** The architecture supports generating time-limited, signed URLs for secure file access, preventing unauthorized sharing and limiting the window of exposure for sensitive files.
+* **Orphaned File Cleanup:** Files that are no longer referenced by any active database record are identified and scheduled for secure deletion, preventing accumulation of potentially sensitive data.
+
+## 15.7 Audit & Security Logging
+
+Comprehensive audit logging provides visibility into security-relevant events across the platform:
+
+* **Authentication Events:** Successful and failed login attempts, token refresh operations, and logout events are logged with timestamp, user identifier, source IP, and device information.
+* **Authorization Failures:** Attempts to access resources without the required permissions are logged, including the requested resource, attempted action, and user identity. Repeated authorization failures may trigger security alerts.
+* **Administrative Actions:** All actions performed by administrators and moderators are logged, including user management operations, provider verification decisions, content moderation actions, and system configuration changes.
+* **Sensitive Data Access:** Access to sensitive data and privileged operations is logged with sufficient context for security auditing and incident investigation.
+* **Immutable Audit Log Principles:** Audit logs are protected from unauthorized modification. Log entries cannot be altered or deleted by regular users or administrators. Log integrity is maintained for compliance and forensic purposes.
+* **Correlation Readiness:** Log entries include correlation identifiers that enable linking related events across different services and components, supporting efficient incident investigation and troubleshooting.
+
+## 15.8 Threat Mitigation
+
+The architecture includes mitigations for common security threats:
+
+* **Credential Attacks:** Rate limiting on authentication endpoints, account lockout after repeated failed attempts, and secure password hashing protect against brute-force and credential stuffing attacks.
+* **Unauthorized Access:** JWT token validation, RBAC enforcement, and resource ownership checks at multiple layers prevent unauthorized access to platform resources and data.
+* **Injection Attacks:** Input validation, parameterized database queries through Prisma ORM, and output encoding protect against SQL injection, NoSQL injection, and cross-site scripting attacks.
+* **Cross-Site Request Forgery Readiness:** The architecture supports anti-CSRF measures for state-changing operations, particularly for web-based administrative interfaces.
+* **Abuse and Denial-of-Service Readiness:** Rate limiting, request size limits, and connection throttling protect against abuse and denial-of-service attacks. The architecture supports scaling to absorb traffic spikes.
+* **File Upload Abuse:** File type validation, size limits, and malware scanning readiness prevent malicious file uploads from compromising the platform or affecting other users.
+
+## 15.9 Incident Response Readiness
+
+The architecture supports security incident detection, response, and recovery:
+
+* **Security Event Detection:** Security-relevant events are detected through logging, monitoring, and alerting mechanisms. Anomalous patterns such as repeated authentication failures, unusual access patterns, and administrative privilege changes trigger alerts.
+* **Alerting Readiness:** The architecture supports integration with alerting systems to notify security and operations teams of potential security incidents in real time.
+* **Log Retention Readiness:** Security logs are retained according to applicable business and legal requirements, supporting retrospective analysis and forensic investigation.
+* **Investigation Support:** Correlation identifiers, detailed log context, and audit trails enable security teams to investigate incidents efficiently, trace attacker actions, and determine the scope of impact.
+* **Recovery Coordination:** Documented recovery procedures, backup restoration capabilities, and system rebuild automation support coordinated recovery after a security incident.
+* **Post-Incident Review Readiness:** The architecture supports post-incident review by maintaining comprehensive audit trails and system state records that enable root cause analysis and security improvement planning.
+
+## 15.10 Future Security Evolution
+
+The security architecture is designed to support future enhancements:
+
+* **Web Application Firewall (WAF):** A WAF can be introduced to provide additional protection against web application attacks at the network edge, filtering malicious traffic before it reaches the application.
+* **Advanced Threat Detection:** Machine learning-based threat detection can be integrated to identify sophisticated attacks, anomalous behavior, and zero-day threats that signature-based detection may miss.
+* **Security Information and Event Management (SIEM):** A SIEM system can aggregate and correlate security events from multiple sources, providing centralized security monitoring, alerting, and compliance reporting.
+* **Automated Security Scanning:** Automated vulnerability scanning, dependency scanning, and penetration testing can be integrated into the CI/CD pipeline to identify security issues before deployment.
+* **Compliance Certifications:** The architecture supports future compliance certifications (e.g., ISO 27001, SOC 2) by maintaining comprehensive audit trails, access controls, and security documentation.
+
+These enhancements are not part of the MVP scope but are supported by the architectural decisions made during initial design.
+
+## 15.11 Security Architecture Summary
+
+The Security Architecture provides comprehensive protection for the Waselni platform through multiple layers of defense:
+
+* **Identity Security:** JWT-based authentication, RBAC enforcement, resource ownership validation, and MFA readiness protect user identities and control access to platform resources.
+* **API Security:** TLS encryption, token validation, input validation, rate limiting, and request filtering protect the API layer from unauthorized access and malicious requests.
+* **Data Protection:** Encryption in transit and at rest, secure secret management, database access restrictions, and backup protection safeguard platform data throughout its lifecycle.
+* **Monitoring:** Comprehensive audit logging, security event detection, and alerting readiness enable continuous security monitoring and rapid incident response.
+* **Incident Readiness:** Documented recovery procedures, log retention, investigation support, and post-incident review capabilities support effective incident management.
+* **Future Scalability:** The security architecture supports future enhancements including WAF, advanced threat detection, SIEM integration, automated security scanning, and compliance certifications.
 
 # 16. Scalability Strategy
 
+## 16.1 Overview
+
+The Scalability Strategy defines how the Waselni platform will handle growth in users, providers, bookings, and data volume over time. The strategy follows a phased approach: vertical scaling during the MVP phase, horizontal scaling as demand increases, and eventual service decomposition for independent scaling of high-traffic components. This approach ensures that the platform can grow from thousands to millions of users without requiring a complete architectural rewrite.
+
+## 16.2 MVP Phase — Vertical Scaling
+
+During the initial launch and growth phase, the modular monolith is scaled vertically:
+
+* **Application Server Scaling:** The backend application runs on a single server instance that can be upgraded with more CPU, memory, and storage as load increases. This approach minimizes operational complexity during the early stages.
+* **Database Scaling:** The PostgreSQL database is scaled vertically by upgrading to larger instances with more CPU, memory, and I/O capacity. Connection pooling optimizes database resource utilization.
+* **Stateless Application Design:** The backend application is designed to be stateless, storing session and state information in tokens and the database rather than in-memory. This design enables future horizontal scaling without application changes.
+* **Resource Monitoring:** Resource utilization (CPU, memory, disk I/O, network) is continuously monitored to identify when vertical scaling limits are approaching and horizontal scaling should be initiated.
+
+## 16.3 Horizontal Scaling Phase
+
+When vertical scaling reaches its limits, the platform transitions to horizontal scaling:
+
+* **Application Instance Scaling:** Multiple instances of the backend application are deployed behind a load balancer. The stateless application design allows any instance to handle any request, enabling linear scaling.
+* **Database Read Replicas:** Read replicas are introduced to offload read queries from the primary database instance, improving read performance and freeing primary database resources for write operations.
+* **Caching Layer:** Frequently accessed data (service categories, provider summaries, search results) is cached to reduce database load and improve response times. The caching layer is introduced before read replicas if read traffic is the primary bottleneck.
+* **Background Processing:** Resource-intensive and non-real-time operations (notification delivery, email sending, data aggregation) are moved to background job queues, preventing them from impacting API response times.
+
+## 16.4 Service Decomposition Phase
+
+As the platform continues to grow, individual modules can be extracted into independent services:
+
+* **Extraction Candidates:** High-traffic modules (Search, Messaging, Notifications) and modules with different scaling characteristics (File Storage, Background Processing) are the primary candidates for early extraction.
+* **Extraction Process:** Each module is extracted by creating a new service that exposes its own API, moving its data into its own database or schema, and updating the monolith to call the new service through its API. The modular boundaries defined in Section 6 serve as the extraction boundaries.
+* **API Gateway Introduction:** A dedicated API Gateway is introduced to route traffic between the monolith and extracted services, managing the complexity of a distributed architecture.
+* **Incremental Migration:** Services are extracted one at a time, with each extraction validated before proceeding to the next. The monolith continues to function during the transition period.
+
+## 16.5 Database Scalability
+
+Database scalability follows a phased approach aligned with overall platform growth:
+
+* **Phase 1 — Vertical Scaling:** Single PostgreSQL instance scaled vertically with connection pooling and query optimization.
+* **Phase 2 — Read Replicas:** Read replicas introduced to distribute read traffic, with the application layer routing read queries to replicas and write queries to the primary.
+* **Phase 3 — Partitioning:** Large tables (bookings, messages, notifications) are partitioned by date or region to improve query performance and manageability.
+* **Phase 4 — Sharding:** If data volume exceeds the capacity of a single database, sharding distributes data across multiple database instances based on a sharding key (e.g., region or tenant).
+
+## 16.6 Caching Strategy
+
+Caching is introduced to improve performance and reduce database load:
+
+* **Cache Readiness:** The architecture identifies frequently accessed read data that will benefit from caching, including service categories, provider summaries, and search results.
+* **Cache Invalidation:** Cache invalidation strategies are designed to ensure data consistency. Time-based expiration is used for data that changes infrequently, while event-based invalidation is used for data that must reflect changes immediately.
+* **Cache Layers:** Caching can be implemented at multiple levels: application-level caching for frequently accessed data, database query caching for repeated queries, and CDN caching for static assets and public content.
+
+## 16.7 Scalability Principles
+
+The following principles guide all scalability decisions:
+
+* **Stateless Services:** Backend services are designed to be stateless, enabling horizontal scaling without session affinity requirements.
+* **Asynchronous Processing:** Non-real-time operations are processed asynchronously through background job queues, preventing them from impacting synchronous API performance.
+* **Database Optimization:** Queries are optimized with proper indexing, pagination, and query planning before scaling infrastructure. Optimization is always attempted before scaling.
+* **Monitor Before Scaling:** Scaling decisions are based on monitored metrics (response times, resource utilization, throughput) rather than assumptions. Capacity planning uses historical trends to predict future needs.
+* **Cost-Effective Scaling:** The most cost-effective scaling option is chosen at each phase. Vertical scaling is preferred during early stages, with horizontal scaling introduced only when vertical scaling becomes cost-prohibitive.
+
+## 16.8 Scalability Summary
+
+The Scalability Strategy ensures that the Waselni platform can grow from MVP to enterprise scale:
+
+* **Phased Approach:** Vertical scaling for MVP, horizontal scaling for growth, and service decomposition for scale. Each phase builds on the previous without requiring rewrites.
+* **Stateless Design:** Backend services are stateless, enabling flexible deployment and scaling options.
+* **Database Evolution:** The database scales from a single instance through read replicas, partitioning, and sharding as data volume grows.
+* **Caching:** Caching is introduced strategically to improve performance and reduce database load.
+* **Cost Effectiveness:** Scaling decisions balance performance requirements with infrastructure costs, choosing the most appropriate option at each phase.
+
 # 17. Availability & Reliability
+
+## 17.1 Overview
+
+Availability and Reliability ensure that the Waselni platform remains operational and accessible to users when needed. The architecture is designed to achieve a target availability of 99.9% or higher, with graceful degradation during failures and automated recovery procedures. These principles apply across all layers of the platform, from the application and database to external integrations and infrastructure.
+
+## 17.2 Availability Target
+
+The platform targets the following availability levels:
+
+* **Target Availability:** 99.9% uptime, corresponding to approximately 8.76 hours of downtime per year. This target applies to the core platform functionality including API availability, booking operations, and user authentication.
+* **Measurement:** Availability is measured as the percentage of time that the platform's core API endpoints are accessible and responding correctly. Planned maintenance windows are excluded from availability calculations when properly announced.
+* **Planned Maintenance:** Maintenance activities that may affect availability are scheduled during low-traffic periods and announced in advance. Maintenance windows are minimized through automated deployment and rollback procedures.
+
+## 17.3 Reliability Principles
+
+The following principles guide reliability design:
+
+* **Graceful Degradation:** When a component or external service fails, the platform degrades gracefully rather than failing completely. Non-critical features may be temporarily disabled while core functionality continues to operate.
+* **Redundancy:** Critical components are designed with redundancy to eliminate single points of failure. The database supports failover, the application can run multiple instances, and external integrations have fallback mechanisms where feasible.
+* **Automated Recovery:** Common failure scenarios have automated recovery procedures. The platform detects failures and initiates recovery without manual intervention where possible.
+* **Failure Isolation:** Failures are contained within the affected component or service. A failure in one module or external integration does not cascade to other parts of the system.
+* **Observability:** System health is continuously monitored through health checks, metrics, and logging. Degradation is detected before it becomes a failure, enabling proactive intervention.
+
+## 17.4 Application Reliability
+
+Application-level reliability is achieved through the following measures:
+
+* **Health Checks:** The backend application exposes health check endpoints that verify the availability of critical dependencies including the database, external integrations, and background processing queues. Health checks are used by load balancers and monitoring systems.
+* **Graceful Shutdown:** The application handles shutdown signals gracefully, completing in-flight requests before terminating and rejecting new requests during the shutdown period.
+* **Error Handling:** Consistent error handling patterns ensure that unexpected errors are caught, logged, and returned as user-friendly error responses rather than causing application crashes.
+* **Automatic Restart:** The application is configured to restart automatically after unexpected failures, minimizing downtime and restoring service without manual intervention.
+
+## 17.5 Database Reliability
+
+Database reliability is achieved through the following measures:
+
+* **Automated Backups:** The database is backed up automatically on a defined schedule. Backups are stored in a separate location from the primary database to protect against site-level failures.
+* **Point-in-Time Recovery:** The database supports point-in-time recovery, allowing restoration to any point within the backup retention period. This capability protects against data corruption and accidental data loss.
+* **Connection Pooling:** Database connections are managed through a connection pool, preventing connection exhaustion and ensuring efficient use of database resources.
+* **Failover Readiness:** The database architecture supports automated failover to a standby instance in the event of a primary instance failure, minimizing downtime during database-level failures.
+
+## 17.6 External Integration Reliability
+
+External integration reliability is achieved through the strategies documented in Section 12.9:
+
+* **Timeouts:** Every external service call has a defined timeout to prevent hung requests from consuming resources indefinitely.
+* **Retry Strategies:** Transient failures trigger automatic retries with exponential backoff and jitter.
+* **Graceful Degradation:** When an external service is unavailable, the platform degrades gracefully. Non-critical features may be temporarily disabled while core functionality continues.
+* **Failure Isolation:** External service failures are contained within the integration layer, preventing cascading failures.
+
+## 17.7 Monitoring & Alerting
+
+Availability and reliability are maintained through continuous monitoring:
+
+* **Health Monitoring:** All critical services are monitored through health checks that verify availability and correct behavior. Health check failures trigger automated recovery procedures and alerts.
+* **Performance Monitoring:** Response times, error rates, and throughput are monitored to detect degradation before it becomes a failure. Performance trends are analyzed to identify potential issues.
+* **Alerting:** Alerts are configured for conditions that require attention, including service unavailability, high error rates, performance degradation, and resource exhaustion. Alerts are routed to the appropriate response team.
+* **Incident Response:** Documented incident response procedures define the steps for detecting, responding to, and recovering from incidents. Post-incident reviews identify root causes and preventive measures.
+
+## 17.8 Availability & Reliability Summary
+
+The Availability and Reliability strategy ensures that the Waselni platform meets its uptime targets and provides a consistent user experience:
+
+* **Availability Target:** 99.9% uptime for core platform functionality, with planned maintenance windows excluded from calculations.
+* **Reliability Principles:** Graceful degradation, redundancy, automated recovery, failure isolation, and observability guide all reliability design decisions.
+* **Application Reliability:** Health checks, graceful shutdown, error handling, and automatic restart ensure application-level reliability.
+* **Database Reliability:** Automated backups, point-in-time recovery, connection pooling, and failover readiness protect data and maintain database availability.
+* **Monitoring:** Continuous health monitoring, performance monitoring, and alerting enable proactive detection and response to issues.
 
 # 18. Logging & Monitoring
 
+## 18.1 Overview
+
+Logging and Monitoring provide visibility into the health, performance, and behavior of the Waselni platform. Comprehensive logging captures application events, errors, and operational data, while monitoring provides real-time insights into system health and performance trends. Together, they enable proactive issue detection, efficient troubleshooting, and data-driven capacity planning.
+
+## 18.2 Logging Strategy
+
+The logging strategy ensures that sufficient information is captured for troubleshooting, security auditing, and operational analysis:
+
+* **Structured Logging:** All logs use a structured format (e.g., JSON) that includes consistent fields such as timestamp, severity level, service name, correlation ID, and message. Structured logs enable efficient searching, filtering, and analysis.
+* **Log Levels:** Logs are categorized by severity level: DEBUG (detailed diagnostic information), INFO (normal operational events), WARN (potential issues that do not prevent operation), ERROR (failed operations that may require attention), and CRITICAL (system-level failures requiring immediate response).
+* **Centralized Aggregation:** Logs from all services and components are aggregated in a centralized logging system, enabling cross-service correlation and analysis. Log aggregation is essential for troubleshooting in a distributed architecture.
+* **Log Retention:** Logs are retained according to their value for troubleshooting, security auditing, and compliance. Operational logs are retained for a defined period, while security audit logs are retained for a longer period as required by applicable regulations.
+* **Sensitive Data Protection:** Logs never contain sensitive information such as passwords, authentication tokens, personal data, or financial details. Log data is sanitized before storage to protect user privacy and prevent data exposure.
+
+## 18.3 Application Monitoring
+
+Application monitoring provides real-time visibility into the health and performance of the backend application:
+
+* **Health Checks:** The application exposes health check endpoints that verify the availability of critical dependencies. Health checks are used by load balancers, orchestration platforms, and monitoring systems to determine service health.
+* **Performance Metrics:** Key performance metrics including API response times, request throughput, error rates, and database query performance are collected and monitored. Performance trends are analyzed to detect degradation.
+* **Resource Utilization:** CPU, memory, disk I/O, and network utilization are monitored to identify resource constraints and inform capacity planning.
+* **Business Metrics:** Business-level metrics including user registrations, booking volumes, search queries, and notification deliveries are tracked to monitor platform health from a business perspective.
+
+## 18.4 Infrastructure Monitoring
+
+Infrastructure monitoring provides visibility into the underlying systems that support the platform:
+
+* **Server Monitoring:** CPU, memory, disk, and network metrics are collected from all servers and instances. Threshold-based alerts notify operations teams of resource exhaustion or abnormal behavior.
+* **Database Monitoring:** Database performance metrics including query execution times, connection counts, replication lag, and storage utilization are monitored. Slow queries are identified and flagged for optimization.
+* **External Service Monitoring:** The health and performance of external integrations (email, SMS, push notifications, file storage, location services) are monitored. Degradation or failures in external services trigger alerts.
+* **Availability Monitoring:** End-to-end availability checks verify that the platform is accessible and responding correctly from external networks. Availability monitoring detects network-level and infrastructure-level issues.
+
+## 18.5 Alerting Strategy
+
+Alerts ensure that the operations team is notified of issues that require attention:
+
+* **Alert Severity Levels:** Alerts are categorized by severity: CRITICAL (service outage or data loss requiring immediate response), HIGH (significant degradation requiring prompt attention), MEDIUM (potential issue requiring investigation), and LOW (informational alert requiring no immediate action).
+* **Alert Routing:** Alerts are routed to the appropriate response team based on severity and type. Critical alerts may trigger automated response procedures in addition to notifying the operations team.
+* **Alert Fatigue Prevention:** Alert thresholds are configured to minimize false positives and alert fatigue. Alerts are reviewed regularly and adjusted based on operational experience.
+* **Escalation:** Unacknowledged critical alerts escalate to additional team members after a defined period, ensuring that issues are addressed even if the primary responder is unavailable.
+
+## 18.6 Audit Logging
+
+Audit logging captures security-relevant events for compliance and forensic analysis, as detailed in Section 15.7:
+
+* **Authentication Events:** Login attempts, token refreshes, and logout events are logged with user identity, timestamp, and source information.
+* **Authorization Failures:** Attempted access to resources without required permissions is logged for security monitoring.
+* **Administrative Actions:** All actions performed by administrators and moderators are logged with full context.
+* **Data Changes:** Modifications to sensitive data and configuration changes are logged with before and after values where applicable.
+
+## 18.7 Logging & Monitoring Summary
+
+The Logging and Monitoring infrastructure provides comprehensive visibility into the Waselni platform:
+
+* **Structured Logging:** Consistent, structured logs across all services enable efficient troubleshooting and analysis.
+* **Application Monitoring:** Health checks, performance metrics, and business metrics provide real-time visibility into application health.
+* **Infrastructure Monitoring:** Server, database, and external service monitoring ensure infrastructure-level visibility.
+* **Alerting:** Severity-based alerts with routing and escalation ensure that issues are addressed promptly.
+* **Audit Logging:** Security-relevant events are captured for compliance, security monitoring, and forensic analysis.
+
 # 19. Deployment Architecture
+
+## 19.1 Overview
+
+The Deployment Architecture defines how the Waselni platform is built, tested, deployed, and operated across different environments. The architecture follows cloud-ready principles with containerized applications, automated CI/CD pipelines, and environment-based configuration. This approach ensures consistent deployments across development, staging, and production environments while enabling rapid iteration and reliable releases.
+
+## 19.2 Containerization
+
+The platform uses Docker for application containerization:
+
+* **Consistent Environments:** Docker containers ensure that the application runs consistently across development, staging, and production environments, eliminating environment-specific issues.
+* **Lightweight Packaging:** Each service is packaged as a lightweight container that includes the application code, runtime, dependencies, and configuration. Containers are built once and deployed to any environment.
+* **Image Registry:** Container images are stored in a container registry and versioned using semantic versioning or commit-based tags. Each build produces a uniquely identifiable image.
+* **Multi-Stage Builds:** Docker multi-stage builds are used to minimize image size by separating build-time dependencies from runtime dependencies.
+
+## 19.3 CI/CD Pipeline
+
+Continuous Integration and Continuous Deployment are automated through GitHub Actions:
+
+* **Continuous Integration:** Every code change triggers an automated CI pipeline that runs linting, unit tests, integration tests, and builds the application. The pipeline fails if any step fails, preventing broken code from reaching production.
+* **Automated Testing:** The CI pipeline runs unit tests, integration tests, and end-to-end tests to validate code changes. Test results are reported and coverage metrics are tracked.
+* **Continuous Deployment:** Changes that pass all CI checks are automatically deployed to the staging environment for validation. Production deployments may be automated or triggered manually after staging validation.
+* **Deployment Strategies:** The architecture supports rolling deployments to minimize downtime during updates. Rollback procedures are defined and tested to enable rapid recovery from failed deployments.
+
+## 19.4 Environment Strategy
+
+The platform uses multiple environments to support the development lifecycle:
+
+* **Development Environment:** Used by developers for local development and testing. Each developer can run the full platform locally using Docker Compose.
+* **Staging Environment:** A production-like environment used for integration testing, performance testing, and pre-release validation. The staging environment mirrors the production configuration as closely as possible.
+* **Production Environment:** The live environment serving end-users. Production access is restricted, and deployments follow defined change management procedures.
+* **Environment Parity:** Environments are kept as similar as possible to reduce environment-specific issues. Configuration differences are managed through environment variables, not code changes.
+
+## 19.5 Configuration Management
+
+Application configuration is managed through environment-based configuration:
+
+* **Environment Variables:** Configuration values that differ between environments (database URLs, API keys, feature flags) are set through environment variables, not hardcoded in the application code.
+* **Secrets Management:** Sensitive configuration values (database passwords, API keys, JWT signing keys) are stored securely using a secrets management solution. Secrets are never stored in source code or configuration files.
+* **Feature Flags:** Feature flags enable gradual rollout of new features, A/B testing, and the ability to disable features without deploying code changes. Feature flags are managed through configuration.
+
+## 19.6 Deployment Architecture Summary
+
+The Deployment Architecture ensures reliable, consistent, and automated deployment of the Waselni platform:
+
+* **Containerization:** Docker containers provide consistent environments and lightweight packaging for all services.
+* **CI/CD Pipeline:** Automated build, test, and deployment pipelines through GitHub Actions ensure rapid and reliable releases.
+* **Environment Strategy:** Development, staging, and production environments support the full development lifecycle with environment parity.
+* **Configuration Management:** Environment-based configuration and secrets management ensure secure and flexible configuration across environments.
 
 # 20. Disaster Recovery
 
+## 20.1 Overview
+
+The Disaster Recovery strategy defines how the Waselni platform recovers from significant failures that affect availability, data integrity, or operational capability. The strategy covers data backup and restoration, service recovery procedures, and the principles that guide recovery planning. The goal is to minimize data loss and service downtime in the event of a disaster while ensuring that recovery procedures are documented, tested, and maintainable.
+
+## 20.2 Recovery Objectives
+
+The disaster recovery strategy is guided by the following objectives:
+
+* **Recovery Point Objective (RPO):** The maximum acceptable data loss in the event of a disaster. The target RPO is defined based on business requirements and is achieved through automated backup frequency.
+* **Recovery Time Objective (RTO):** The maximum acceptable time to restore service after a disaster. The target RTO is defined based on business requirements and is achieved through documented recovery procedures and automated restoration where possible.
+* **Data Integrity:** Recovered data must be consistent and complete. Recovery procedures include data validation steps to verify integrity before restoring service.
+
+## 20.3 Backup Strategy
+
+Automated backups protect platform data against loss:
+
+* **Database Backups:** The PostgreSQL database is backed up automatically on a defined schedule. Full backups are performed periodically, with incremental backups between full backups to minimize data loss.
+* **Backup Storage:** Backups are stored in a separate location from the primary database to protect against site-level failures. Backup storage is geographically separated where possible.
+* **Backup Verification:** Backups are periodically tested by restoring to a non-production environment and verifying data integrity. Backup verification ensures that backups are usable when needed.
+* **Configuration Backups:** Application configuration, infrastructure configuration, and secrets are backed up alongside database backups to enable full system restoration.
+
+## 20.4 Recovery Procedures
+
+Documented recovery procedures enable efficient restoration of service:
+
+* **Database Restoration:** Procedures for restoring the database from backups, including point-in-time recovery to any point within the retention period. Restoration steps are documented and tested.
+* **Application Restoration:** Procedures for redeploying the application from container images, including configuration restoration and service startup verification.
+* **Full System Restoration:** Procedures for restoring the entire platform from scratch, including infrastructure provisioning, application deployment, database restoration, and data validation.
+* **Recovery Testing:** Recovery procedures are tested periodically to verify their effectiveness and to ensure that the operations team is familiar with the recovery process.
+
+## 20.5 Disaster Recovery Principles
+
+The following principles guide disaster recovery planning:
+
+* **Automation:** Recovery procedures are automated where possible to reduce recovery time and minimize human error. Manual steps are documented and practiced.
+* **Documentation:** All recovery procedures are documented and maintained alongside the system architecture. Documentation is reviewed and updated when the system changes.
+* **Testing:** Recovery procedures are tested regularly to verify their effectiveness and to identify improvements. Test results are documented and action items are tracked.
+* **Separation:** Backup data and recovery infrastructure are separated from the primary production environment to protect against site-level failures.
+* **Communication:** Incident communication procedures define how stakeholders are notified during a disaster and how recovery progress is communicated.
+
+## 20.6 Disaster Recovery Summary
+
+The Disaster Recovery strategy ensures that the Waselni platform can recover from significant failures:
+
+* **Recovery Objectives:** RPO and RTO targets guide backup frequency and recovery procedure design.
+* **Backup Strategy:** Automated database backups with periodic verification ensure that recoverable data is available.
+* **Recovery Procedures:** Documented and tested procedures for database, application, and full system restoration enable efficient recovery.
+* **Principles:** Automation, documentation, testing, separation, and communication guide disaster recovery planning and execution.
+
 # 21. Technology Decisions
+
+## 21.1 Overview
+
+This section summarizes the key technology decisions made for the Waselni platform. These decisions are documented in detail in the Architecture Decision Records (ADRs) maintained in `docs/architecture/ARCHITECTURE_DECISIONS.md`. The table below provides a quick reference to the selected technologies and their primary rationale.
+
+## 21.2 Technology Summary
+
+| Technology Area | Decision | ADR | Primary Rationale |
+|----------------|----------|-----|-------------------|
+| Architecture Style | Modular Monolith | ADR-001 | Rapid MVP development, simplified deployment, future microservices extraction |
+| Design Pattern | Clean Architecture | ADR-001 | Separation of concerns, framework independence, testability |
+| Documentation Model | C4 Model | ADR-001 | Hierarchical architecture visualization, clear communication |
+| API Style | REST | ADR-001 | Universal compatibility, simplicity, well-established ecosystem |
+| Database | PostgreSQL | ADR-001, ADR-003 | Relational integrity, mature feature set, cloud-ready |
+| Authentication | JWT | ADR-001, ADR-004 | Stateless authentication, scalable, standard-based |
+| Authorization | RBAC | ADR-001, ADR-004 | Role-based permission model, least privilege enforcement |
+| Deployment Strategy | Cloud Ready | ADR-001, ADR-005 | Containerized, environment-based configuration, CI/CD |
+| Scalability Strategy | Modular First, Microservices Later | ADR-001 | Incremental growth path, no premature distribution |
+| Mobile Application | Flutter | ADR-002 | Cross-platform, single codebase, strong type safety |
+| Admin Dashboard | Next.js | ADR-002 | React-based, server-side rendering, excellent developer experience |
+| Programming Language | TypeScript | ADR-002 | Type safety, shared language across frontend and backend |
+| Backend Framework | NestJS | ADR-002 | Modular architecture, TypeScript support, enterprise-ready |
+| Containerization | Docker | ADR-002, ADR-005 | Consistent environments, lightweight packaging |
+| CI/CD | GitHub Actions | ADR-002, ADR-005 | Integrated with repository, extensive ecosystem |
+| ORM | Prisma | ADR-003 | Type-safe queries, schema management, migration support |
+| Migration Strategy | Prisma Migrations | ADR-003 | Version-controlled, reversible, type-safe |
+| Primary Key Strategy | UUID | ADR-003 | Distributed-friendly, security (no enumeration) |
+| Timestamp Strategy | UTC | ADR-003 | Consistency across time zones, standard practice |
+| Soft Delete Policy | Enabled where appropriate | ADR-003 | Data recovery, audit trail, compliance |
+| Access Token | JWT | ADR-004 | Stateless, self-contained, standard |
+| Refresh Token | Long-lived, revocable | ADR-004 | Secure session management, revocation capability |
+| Password Security | Secure hashing | ADR-004 | Industry-standard credential protection |
+| Account Verification | Email + Phone (OTP) | ADR-004 | Multi-channel verification, security |
+| MFA | Ready for administrative accounts | ADR-004 | Enhanced security for privileged access |
+| Infrastructure | Cloud-ready, Docker | ADR-005 | Scalability, managed services, reliability |
+| Logging | Centralized, structured | ADR-005 | Troubleshooting, monitoring, compliance |
+| Health Checks | Application-level | ADR-005 | Service availability monitoring |
+| Backups | Automated, verified | ADR-005 | Data protection, disaster recovery |
+
+## 21.3 Technology Decision Principles
+
+Technology decisions follow these principles:
+
+* **Approved Technologies Only:** All technologies listed in this section are approved through the ADR process documented in `docs/architecture/ARCHITECTURE_DECISIONS.md`. No unapproved technologies are introduced.
+* **Vendor Independence:** Where possible, technology decisions favor open standards and vendor-neutral approaches over proprietary solutions. Vendor-specific dependencies are isolated behind abstraction layers.
+* **Ecosystem Compatibility:** Selected technologies are chosen for their compatibility with the broader technology ecosystem, ensuring that the platform can integrate with a wide range of tools and services.
+* **Community and Support:** Technologies with active communities, comprehensive documentation, and reliable support are preferred over niche or experimental options.
 
 # 22. Future Architecture
 
+## 22.1 Overview
+
+This section outlines the long-term architectural vision for the Waselni platform beyond the MVP. These capabilities are intentionally excluded from Version 1.0 but are supported by the architectural decisions made during initial design. The modular monolith, Clean Architecture layering, and interface-based integrations ensure that the platform can evolve into these future states without requiring fundamental rewrites.
+
+## 22.2 Microservices Evolution
+
+As the platform grows, the modular monolith can evolve into a distributed microservices architecture:
+
+* **Service Extraction:** Individual modules are extracted into independent services as described in Section 16.4. High-traffic modules and modules with different scaling requirements are extracted first.
+* **API Gateway:** A dedicated API Gateway manages routing, authentication, rate limiting, and cross-cutting concerns across the distributed services.
+* **Service Discovery:** Services register with a service discovery mechanism, enabling dynamic routing and load balancing without hardcoded endpoint configuration.
+* **Event-Driven Communication:** Asynchronous, event-driven communication is introduced for operations that do not require immediate consistency, reducing coupling between services.
+
+## 22.3 Advanced Caching & CDN
+
+Caching and content delivery capabilities are enhanced as the platform scales:
+
+* **Distributed Caching:** A distributed caching layer (e.g., Redis) is introduced for frequently accessed data, session storage, and rate limiting counters.
+* **CDN Integration:** A Content Delivery Network is integrated for efficient global distribution of static assets, service images, and public content.
+* **API Caching:** Frequently accessed read endpoints are cached at the API Gateway or CDN level, reducing load on backend services and improving response times for global users.
+
+## 22.4 AI & Machine Learning
+
+AI and machine learning capabilities are introduced in future phases:
+
+* **Intelligent Provider Matching:** AI-powered matching of customers with the most suitable service providers based on service requirements, location, availability, ratings, and historical preferences.
+* **Smart Search:** Semantic search capabilities that understand user intent and deliver more relevant results than keyword-based search.
+* **Personalized Recommendations:** Personalized service and provider recommendations based on user behavior, booking history, and preferences.
+* **AI Moderation Assistance:** AI-assisted content moderation to detect inappropriate content, spam, and fraudulent activity with higher accuracy and lower manual effort.
+* **Predictive Analytics:** Demand forecasting, capacity planning, and business intelligence powered by machine learning models.
+
+## 22.5 Advanced Financial Features
+
+Financial capabilities are introduced in future phases:
+
+* **Online Payments:** Integration with payment gateways for processing customer-to-provider payments, including support for multiple payment methods and currencies.
+* **Digital Wallets:** Platform-managed digital wallets for customers and providers, enabling balance management, quick payments, and refunds.
+* **Subscription Marketplace:** Subscription-based services where customers pay recurring fees for ongoing access to specific providers or service categories.
+* **Commission Management:** Automated commission calculation, collection, and reconciliation for platform revenue.
+* **Invoicing & Receipts:** Automated invoice generation and receipt delivery for completed transactions.
+
+## 22.6 Multi-Region & Multi-Tenant
+
+The architecture supports future expansion into multiple regions and tenant models:
+
+* **Multi-Region Deployment:** Deployment to multiple geographic regions for reduced latency, data residency compliance, and disaster recovery.
+* **Multi-Language Support:** Full localization support for additional languages beyond Arabic and English, with localized content, interfaces, and search.
+* **Multi-Currency Support:** Support for multiple currencies with automatic conversion, localized pricing, and currency-specific payment methods.
+* **Multi-Tenant Architecture:** Support for enterprise tenants with isolated data, custom configurations, and tenant-specific branding.
+
+## 22.7 Future Architecture Summary
+
+The Future Architecture vision ensures that the Waselni platform can evolve to meet growing demands and new opportunities:
+
+* **Microservices Evolution:** The modular monolith can evolve into a distributed architecture through incremental service extraction.
+* **Advanced Caching:** Distributed caching and CDN integration improve performance and global reach.
+* **AI & Machine Learning:** Intelligent features enhance user experience, provider matching, and platform operations.
+* **Financial Features:** Online payments, digital wallets, and subscription capabilities enable new business models.
+* **Global Expansion:** Multi-region, multi-language, and multi-currency support enable expansion into new markets.
+
 # 23. Architecture Summary
+
+## 23.1 Overview
+
+This section provides a comprehensive summary of the Waselni System Architecture. The architecture is designed to support a mobile-first digital marketplace that connects customers with trusted service providers across all industries. The architectural decisions documented in this SAD and the supporting ADRs establish the foundation for a scalable, maintainable, secure, and cloud-ready platform.
+
+## 23.2 Architecture Foundation
+
+The Waselni platform is built on the following architectural foundation:
+
+* **Architecture Style:** Modular Monolith with Clean Architecture, enabling rapid MVP development while preparing for future microservices extraction.
+* **Design Pattern:** Clean Architecture with strict separation of concerns across domain, application, infrastructure, and presentation layers.
+* **Documentation Model:** C4 Model for hierarchical architecture visualization and communication.
+* **API Style:** RESTful API design with consistent contracts, versioning, and backward compatibility.
+* **Deployment:** Cloud-ready, containerized deployment with automated CI/CD pipelines.
+
+## 23.3 Core Components
+
+The platform consists of the following core components:
+
+* **Client Applications:** A Flutter mobile application serving customers and service providers, and a Next.js administration dashboard for platform operators.
+* **Backend Application:** A NestJS modular monolith implementing Clean Architecture with eight business services: User, Service Catalog, Provider, Booking, Messaging, Review, Notification, and Administration.
+* **Database:** PostgreSQL relational database managed through Prisma ORM with UUID primary keys, UTC timestamps, and soft delete support.
+* **External Integrations:** Email, SMS, push notification, file storage, and location services accessed through interface-based abstractions.
+
+## 23.4 Key Architectural Decisions
+
+The following key decisions shape the architecture:
+
+| Decision | Selection | Rationale |
+|----------|-----------|-----------|
+| Architecture Style | Modular Monolith | MVP speed, future scalability |
+| Design Pattern | Clean Architecture | Maintainability, testability |
+| Programming Language | TypeScript | Type safety, shared language |
+| Backend Framework | NestJS | Modular, enterprise-ready |
+| Mobile Framework | Flutter | Cross-platform, single codebase |
+| Database | PostgreSQL | Relational, mature, cloud-ready |
+| ORM | Prisma | Type-safe, migration support |
+| Authentication | JWT + Refresh Tokens | Stateless, scalable |
+| Authorization | RBAC | Consistent, least privilege |
+| Containerization | Docker | Consistent environments |
+| CI/CD | GitHub Actions | Integrated, automated |
+
+## 23.5 Quality Attributes
+
+The architecture delivers the following quality attributes:
+
+* **Scalability:** Phased scaling from vertical (MVP) through horizontal (growth) to service decomposition (scale), with stateless services and database evolution supporting each phase.
+* **Maintainability:** Clean Architecture separation of concerns, modular design, and comprehensive documentation ensure that the codebase remains maintainable as it grows.
+* **Security:** Defense in depth with JWT authentication, RBAC authorization, encryption in transit and at rest, input validation, rate limiting, and comprehensive audit logging.
+* **Reliability:** 99.9% availability target, graceful degradation, automated recovery, health monitoring, and documented disaster recovery procedures.
+* **Testability:** Domain logic testable in isolation, automated testing at unit, integration, and end-to-end levels, and CI/CD quality gates.
+* **Developer Experience:** Clear project structure, comprehensive documentation, consistent development workflow, and automated pipelines.
+
+## 23.6 Architecture Governance
+
+The architecture is governed through the following practices:
+
+* **Architecture Decision Records:** All significant architectural decisions are documented as ADRs in `docs/architecture/ARCHITECTURE_DECISIONS.md` with clear rationale and consequences.
+* **Documentation Maintenance:** The System Architecture Document is updated when architectural changes occur. Documentation is maintained alongside the code it describes.
+* **Code Reviews:** Architecture consistency is enforced through code reviews and automated checks. Deviations from established principles require documented justification.
+* **Regular Reviews:** Regular architecture reviews identify technical debt, improvement opportunities, and ensure that the architecture continues to meet platform requirements.
+
+## 23.7 Future Outlook
+
+The architecture is designed to support the platform's evolution through the following phases:
+
+* **MVP Phase:** Modular monolith with core marketplace functionality, serving initial users and validating the business model.
+* **Growth Phase:** Horizontal scaling, caching, read replicas, and background processing to support increasing user and transaction volumes.
+* **Scale Phase:** Service decomposition, dedicated API Gateway, distributed caching, and advanced monitoring for enterprise-scale operations.
+* **Innovation Phase:** AI-powered features, online payments, multi-region deployment, and new business models enabled by the modular architecture.
+
+## 23.8 Document Status
+
+**Document Name:** System Architecture Document (SAD)
+
+**Project:** Waselni Platform
+
+**Version:** 1.0
+
+**Status:** Approved
+
+**Related Documents:**
+
+* `docs/product/03_Product_Requirements.md` — Product Requirements Document
+* `docs/architecture/ARCHITECTURE_DECISIONS.md` — Architecture Decision Records
+* `docs/architecture/GLOSSARY.md` — Architecture Glossary
+* `docs/architecture/SYSTEM_CONSTRAINTS.md` — System Constraints
+
+---
+
+**End of System Architecture Document**
